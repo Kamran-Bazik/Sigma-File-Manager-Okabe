@@ -1,0 +1,892 @@
+diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
+index eb3f2d7f..677b01a0 100644
+--- a/src-tauri/Cargo.lock
++++ b/src-tauri/Cargo.lock
+@@ -5089,9 +5089,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "serde_json"
+-version = "1.0.154"
++version = "1.0.157"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+ dependencies = [
+  "itoa",
+  "memchr",
+diff --git a/src-tauri/src/app_dirs.rs b/src-tauri/src/app_dirs.rs
+index dcc66f06..f4cfdfcb 100644
+--- a/src-tauri/src/app_dirs.rs
++++ b/src-tauri/src/app_dirs.rs
+@@ -37,8 +37,8 @@ pub enum AppDirectoriesOverride {
+ #[derive(Debug, Default, PartialEq, Eq, Clone)]
+ pub struct AppDirectoryOverrides;
+ 
+-const INSTALLED_IDENTIFIER: &str = "com.sigma-file-manager.app";
+-const PORTABLE_IDENTIFIER_PREFIX: &str = "com.sigma-file-manager.portable";
++const INSTALLED_IDENTIFIER: &str = "com.sigma-file-manager.okabe";
++const PORTABLE_IDENTIFIER_PREFIX: &str = "com.sigma-file-manager.okabe-portable";
+ #[cfg(target_os = "linux")]
+ const APPIMAGE_PORTABLE_DATA_DIR_NAME: &str = "sigma-file-manager-data";
+ 
+@@ -662,7 +662,7 @@ mod portable_tests {
+         assert_eq!(first_identifier, portable_identifier(&first_root));
+         assert_ne!(first_identifier, second_identifier);
+         assert_ne!(first_identifier, INSTALLED_IDENTIFIER);
+-        assert!(first_identifier.starts_with("com.sigma-file-manager.portable-"));
++        assert!(first_identifier.starts_with("com.sigma-file-manager.okabe-portable-"));
+     }
+ 
+     #[test]
+diff --git a/src-tauri/src/app_updater.rs b/src-tauri/src/app_updater.rs
+index f5fa3690..03444cda 100644
+--- a/src-tauri/src/app_updater.rs
++++ b/src-tauri/src/app_updater.rs
+@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
+ use tauri::{ipc::Channel, State};
+ use tokio::sync::Mutex;
+ 
+-const GITHUB_RELEASES_API_URL: &str =
+-    "https://api.github.com/repos/aleksey-hoffman/sigma-file-manager/releases?per_page=100";
++// Okabe build: updates are off (see app_updates_managed_externally). No usable address is left here either.
++const GITHUB_RELEASES_API_URL: &str = "https://updates-are-off.invalid/";
+ const RELEASES_URL: &str = "https://github.com/aleksey-hoffman/sigma-file-manager/releases";
+ const MAX_INSTALLER_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+ const MAX_RELEASE_REDIRECTS: usize = 10;
+@@ -233,9 +233,8 @@ fn download_dir() -> Option<PathBuf> {
+ 
+ #[tauri::command]
+ pub fn app_updates_managed_externally() -> bool {
+-    std::env::var_os("SNAP").is_some()
+-        || std::env::var_os("FLATPAK_ID").is_some()
+-        || crate::windows_installation::is_windows_store_installation()
++    // Okabe build: updates are off. Checking and downloading both stop when this is true.
++    true
+ }
+ 
+ #[tauri::command]
+diff --git a/src-tauri/src/file_dialog/window.rs b/src-tauri/src/file_dialog/window.rs
+index c1094b75..a9384a00 100644
+--- a/src-tauri/src/file_dialog/window.rs
++++ b/src-tauri/src/file_dialog/window.rs
+@@ -24,6 +24,9 @@ const MIN_WIDTH: f64 = 560.0;
+ const MIN_HEIGHT: f64 = 380.0;
+ const DEFAULT_TITLE: &str = "Sigma File Manager";
+ 
++// Okabe build: the same text as in tauri.conf.json.
++const WEBVIEW_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-networking --disable-component-update --disable-domain-reliability";
++
+ static CREATION: Mutex<()> = Mutex::new(());
+ 
+ /// Created hidden: the page shows it once it has drawn the dialog (`present`). The prelaunch and
+@@ -42,6 +45,7 @@ pub fn create(app: &AppHandle, label: &str) -> Result<(), String> {
+         .transparent(true)
+         .shadow(true)
+         .visible(false)
++        .additional_browser_args(WEBVIEW_ARGUMENTS)
+         .build()
+         .map(|_| ())
+         .map_err(|error| format!("Failed to open the file dialog window: {error}"))
+diff --git a/src-tauri/src/link_operations.rs b/src-tauri/src/link_operations.rs
+index 9de3267e..43551c8b 100644
+--- a/src-tauri/src/link_operations.rs
++++ b/src-tauri/src/link_operations.rs
+@@ -309,9 +309,10 @@ pub(crate) fn create_junction(
+     const CREATE_NO_WINDOW: u32 = 0x08000000;
+ 
+     let output = std::process::Command::new("cmd")
+-        .args(["/D", "/V:OFF", "/C", "mklink", "/J"])
+-        .arg(windows_command_line_path(link_path))
+-        .arg(windows_command_line_path(source_path))
++        // Okabe build: the paths go in as variables inside quotes, so cmd never reads a folder name as a command.
++        .raw_arg("/D /V:OFF /C mklink /J \"%SFM_JUNCTION_LINK%\" \"%SFM_JUNCTION_TARGET%\"")
++        .env("SFM_JUNCTION_LINK", windows_command_line_path(link_path))
++        .env("SFM_JUNCTION_TARGET", windows_command_line_path(source_path))
+         .creation_flags(CREATE_NO_WINDOW)
+         .output()?;
+ 
+@@ -724,6 +725,21 @@ mod tests {
+         assert!(source.exists());
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn junction_names_are_not_read_as_commands() {
++        let temp = tempdir().unwrap();
++        let source = temp.path().join("a&mkdir pwned&b^ %TEMP%");
++        let link = temp.path().join("link&mkdir(pwned)&%PATH%");
++        fs::create_dir(&source).unwrap();
++        fs::write(source.join("inside.txt"), "x").unwrap();
++
++        create_junction(&source, &link, true).unwrap();
++
++        assert!(link.join("inside.txt").exists());
++        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
++    }
++
+     #[test]
+     fn create_links_reports_partial_success() {
+         let temp = tempdir().unwrap();
+diff --git a/src-tauri/src/open_with/windows/open_path.rs b/src-tauri/src/open_with/windows/open_path.rs
+index 3f1da218..05db18d6 100644
+--- a/src-tauri/src/open_with/windows/open_path.rs
++++ b/src-tauri/src/open_with/windows/open_path.rs
+@@ -10,15 +10,13 @@ use crate::open_with::utils::{
+ };
+ use std::ffi::OsStr;
+ use std::os::windows::ffi::OsStrExt;
+-use std::os::windows::process::CommandExt;
+ use std::path::Path;
+-use std::process::Command;
+ use windows::core::PCWSTR;
++use windows::Win32::Foundation::ERROR_CANCELLED;
+ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+ use windows::Win32::UI::Shell::{ShellExecuteExW, SHELLEXECUTEINFOW};
+ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+ 
+-const CREATE_NO_WINDOW: u32 = 0x08000000;
+ const EXPLORE_VERB: &[u16] = &[101, 120, 112, 108, 111, 114, 101, 0];
+ const FOLDER_CLASS: &[u16] = &[102, 111, 108, 100, 101, 114, 0];
+ 
+@@ -70,26 +68,6 @@ fn launch_with_shell_execute(
+     }
+ }
+ 
+-fn launch_with_cmd_start(
+-    absolute_path: &str,
+-    working_directory: Option<&str>,
+-) -> Result<(), std::io::Error> {
+-    let mut command = Command::new("cmd");
+-    command
+-        .arg("/C")
+-        .arg("start")
+-        .arg("")
+-        .creation_flags(CREATE_NO_WINDOW);
+-
+-    if let Some(working_directory) = working_directory {
+-        command.arg("/D").arg(working_directory);
+-    }
+-
+-    command.arg(absolute_path);
+-
+-    command.spawn().map(|_| ())
+-}
+-
+ pub fn open_paths_default_impl(file_paths: &[String]) -> OpenWithResult {
+     if file_paths.is_empty() {
+         return OpenWithResult {
+@@ -162,22 +140,22 @@ pub fn open_path_default_impl(file_path: &str) -> OpenWithResult {
+     let working_directory = working_directory_for_path(file_path, path);
+     let working_directory_ref = working_directory.as_deref();
+ 
+-    if launch_with_shell_execute(&absolute_path, working_directory_ref, path.is_dir()).is_ok() {
+-        return OpenWithResult {
+-            success: true,
+-            error: None,
+-        };
++    // Okabe build: no "cmd /C start" fallback, because cmd reads characters such as & in a file name as commands.
++    let mut launch_result =
++        launch_with_shell_execute(&absolute_path, working_directory_ref, path.is_dir());
++    if launch_result.is_err() && path.is_dir() {
++        launch_result = launch_with_shell_execute(&absolute_path, working_directory_ref, false);
+     }
+ 
+-    match launch_with_cmd_start(&absolute_path, working_directory_ref) {
+-        Ok(()) => OpenWithResult {
++    match launch_result {
++        Err(error) if error.raw_os_error() != Some(ERROR_CANCELLED.0 as i32) => OpenWithResult {
++            success: false,
++            error: Some(format!("Failed to open path: {error}")),
++        },
++        _ => OpenWithResult {
+             success: true,
+             error: None,
+         },
+-        Err(spawn_error) => OpenWithResult {
+-            success: false,
+-            error: Some(format!("Failed to open path: {spawn_error}")),
+-        },
+     }
+ }
+ 
+diff --git a/src-tauri/src/terminal/windows.rs b/src-tauri/src/terminal/windows.rs
+index e54e9347..e8e753c1 100644
+--- a/src-tauri/src/terminal/windows.rs
++++ b/src-tauri/src/terminal/windows.rs
+@@ -463,7 +463,7 @@ pub(super) fn open_terminal_windows(
+     } else if as_admin {
+         open_standalone_admin(directory_path, terminal_id, CREATE_NO_WINDOW)
+     } else {
+-        open_standalone_normal(directory_path, terminal_id, CREATE_NO_WINDOW)
++        open_standalone_normal(directory_path, terminal_id)
+     };
+ 
+     match spawn_result {
+@@ -483,8 +483,8 @@ fn open_wt_profile(
+     use std::os::windows::process::CommandExt;
+ 
+     if as_admin {
+-        let escaped_path = directory_path.replace('\'', "''");
+-        let escaped_profile = profile_name.replace('\'', "''");
++        let escaped_path = powershell_escape(&wt_escape(directory_path));
++        let escaped_profile = powershell_escape(&wt_escape(profile_name));
+         let ps_script = format!(
+             "Start-Process wt -ArgumentList 'new-tab -p \"{}\" -d \"{}\"' -Verb RunAs",
+             escaped_profile, escaped_path
+@@ -495,19 +495,10 @@ fn open_wt_profile(
+             .creation_flags(create_no_window)
+             .spawn()
+     } else {
+-        Command::new("cmd")
+-            .args([
+-                "/C",
+-                "start",
+-                "",
+-                "wt",
+-                "new-tab",
+-                "-p",
+-                profile_name,
+-                "-d",
+-                directory_path,
+-            ])
+-            .creation_flags(create_no_window)
++        // Okabe build: started directly, in the folder itself, so no shell reads the folder name.
++        Command::new("wt")
++            .args(["new-tab", "-p", &wt_escape(profile_name), "-d", "."])
++            .current_dir(native_directory(directory_path))
+             .spawn()
+     }
+ }
+@@ -519,7 +510,7 @@ fn open_standalone_admin(
+ ) -> std::io::Result<std::process::Child> {
+     use std::os::windows::process::CommandExt;
+ 
+-    let escaped_path = directory_path.replace('\'', "''");
++    let escaped_path = powershell_escape(directory_path);
+ 
+     let ps_script = match terminal_id {
+         "cmd" => format!(
+@@ -544,7 +535,7 @@ fn open_standalone_admin(
+         }
+         "wt" => format!(
+             "Start-Process wt -ArgumentList 'new-tab -d \"{}\"' -Verb RunAs",
+-            escaped_path
++            wt_escape(&escaped_path)
+         ),
+         _ => {
+             return Err(std::io::Error::new(
+@@ -561,54 +552,127 @@ fn open_standalone_admin(
+         .spawn()
+ }
+ 
++// Okabe build: started directly, in the folder itself, so no shell reads the folder name.
+ fn open_standalone_normal(
+     directory_path: &str,
+     terminal_id: &str,
+-    create_no_window: u32,
+ ) -> std::io::Result<std::process::Child> {
+     use std::os::windows::process::CommandExt;
++    const CREATE_NEW_CONSOLE: u32 = 0x00000010;
+ 
+-    match terminal_id {
+-        "cmd" => Command::new("cmd")
+-            .args(["/C", "start", "cmd", "/k", "cd", "/d", directory_path])
+-            .creation_flags(create_no_window)
+-            .spawn(),
+-        "powershell" => Command::new("cmd")
+-            .args([
+-                "/C",
+-                "start",
+-                "powershell",
+-                "-NoExit",
+-                "-Command",
+-                &format!("Set-Location -LiteralPath '{}'", directory_path),
+-            ])
+-            .creation_flags(create_no_window)
+-            .spawn(),
+-        "pwsh" => Command::new("cmd")
+-            .args([
+-                "/C",
+-                "start",
+-                "pwsh",
+-                "-NoExit",
+-                "-Command",
+-                &format!("Set-Location -LiteralPath '{}'", directory_path),
+-            ])
+-            .creation_flags(create_no_window)
+-            .spawn(),
+-        "wt" => Command::new("cmd")
+-            .args(["/C", "start", "wt", "new-tab", "-d", directory_path])
+-            .creation_flags(create_no_window)
+-            .spawn(),
+-        _ => Err(std::io::Error::new(
+-            std::io::ErrorKind::InvalidInput,
+-            format!("Unknown terminal: {}", terminal_id),
+-        )),
++    let mut command = match terminal_id {
++        "cmd" => {
++            let mut command = Command::new("cmd");
++            command.arg("/K").creation_flags(CREATE_NEW_CONSOLE);
++            command
++        }
++        "powershell" | "pwsh" => {
++            let mut command = Command::new(terminal_id);
++            command.arg("-NoExit").creation_flags(CREATE_NEW_CONSOLE);
++            command
++        }
++        "wt" => {
++            let mut command = Command::new("wt");
++            command.args(["new-tab", "-d", "."]);
++            command
++        }
++        _ => {
++            return Err(std::io::Error::new(
++                std::io::ErrorKind::InvalidInput,
++                format!("Unknown terminal: {}", terminal_id),
++            ));
++        }
++    };
++
++    command
++        .current_dir(native_directory(directory_path))
++        .spawn()
++}
++
++fn native_directory(directory_path: &str) -> String {
++    let native_path = directory_path.replace('/', "\\");
++    // "C:" alone would mean the current folder of that drive.
++    if native_path.ends_with(':') {
++        format!("{native_path}\\")
++    } else {
++        native_path
+     }
+ }
+ 
++/// PowerShell ends a single-quoted string at the typographic quotes as well, not only at '.
++fn powershell_escape(text: &str) -> String {
++    let mut escaped = String::with_capacity(text.len());
++    for character in text.chars() {
++        if matches!(
++            character,
++            '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}'
++        ) {
++            escaped.push(character);
++        }
++        escaped.push(character);
++    }
++    escaped
++}
++
++/// Windows Terminal starts a new command at every ; that has no backslash.
++fn wt_escape(text: &str) -> String {
++    text.replace(';', "\\;")
++}
++
+ fn encode_utf16_base64(text: &str) -> String {
+     use base64::engine::general_purpose::STANDARD;
+     use base64::Engine;
+     let utf16_bytes: Vec<u8> = text.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+     STANDARD.encode(&utf16_bytes)
+ }
++
++#[cfg(test)]
++mod okabe_tests {
++    use super::*;
++
++    #[test]
++    fn folder_names_cannot_end_a_powershell_string() {
++        assert_eq!(powershell_escape("a'b"), "a''b");
++        for quote in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
++            assert_eq!(
++                powershell_escape(&format!("a{quote}; calc #")),
++                format!("a{quote}{quote}; calc #")
++            );
++        }
++    }
++
++    // Asks the real Windows PowerShell to read the escaped name back.
++    #[test]
++    fn powershell_reads_hostile_names_back_unchanged() {
++        for name in [
++            "x\u{2019}; Write-Output pwned; #",
++            "x\u{2018}$(1+1)'&calc",
++            "plain name",
++        ] {
++            let script = format!(
++                "$n = '{}'; ($n.ToCharArray() | ForEach-Object {{ [int]$_ }}) -join ','",
++                powershell_escape(name)
++            );
++            let output = Command::new("powershell")
++                .args([
++                    "-NoProfile",
++                    "-EncodedCommand",
++                    &encode_utf16_base64(&script),
++                ])
++                .output()
++                .expect("run powershell");
++            let expected: Vec<String> = name.encode_utf16().map(|unit| unit.to_string()).collect();
++            assert_eq!(
++                String::from_utf8_lossy(&output.stdout).trim(),
++                expected.join(",")
++            );
++        }
++    }
++
++    #[test]
++    fn windows_terminal_separators_are_escaped() {
++        assert_eq!(wt_escape("a;b"), "a\\;b");
++        assert_eq!(native_directory("C:/a & b"), "C:\\a & b");
++        assert_eq!(native_directory("C:"), "C:\\");
++    }
++}
+diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
+index 057e0479..49d9607d 100644
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -1,8 +1,8 @@
+ {
+   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+-  "productName": "Sigma File Manager",
++  "productName": "Sigma File Manager Okabe",
+   "version": "../package.json",
+-  "identifier": "com.sigma-file-manager.app",
++  "identifier": "com.sigma-file-manager.okabe",
+   "build": {
+     "frontendDist": "../dist",
+     "devUrl": "http://127.0.0.1:1420",
+@@ -14,6 +14,7 @@
+       {
+         "label": "main",
+         "title": "Sigma File Manager",
++        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-networking --disable-component-update --disable-domain-reliability",
+         "width": 1280,
+         "height": 720,
+         "minWidth": 500,
+diff --git a/src/modules/changelog/composables/use-changelog.ts b/src/modules/changelog/composables/use-changelog.ts
+index 5a449973..e115c81b 100644
+--- a/src/modules/changelog/composables/use-changelog.ts
++++ b/src/modules/changelog/composables/use-changelog.ts
+@@ -87,7 +87,7 @@ export function useChangelog() {
+   });
+ 
+   const shouldAutoShow = computed(() => {
+-    return userSettingsStore.userSettings.changelog?.showOnUpdate ?? true;
++    return userSettingsStore.userSettings.changelog?.showOnUpdate ?? false;
+   });
+ 
+   async function init() {
+diff --git a/src/modules/extensions/components/extension-detail-controls.vue b/src/modules/extensions/components/extension-detail-controls.vue
+index c103ca6d..8bec1f12 100644
+--- a/src/modules/extensions/components/extension-detail-controls.vue
++++ b/src/modules/extensions/components/extension-detail-controls.vue
+@@ -19,7 +19,6 @@ import { Button } from '@/components/ui/button';
+ import {
+   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+ } from '@/components/ui/select';
+-import { Switch } from '@/components/ui/switch';
+ import ExtensionEngineRequirements from './extension-engine-requirements.vue';
+ import type { ExtensionWithManifest } from '@/modules/extensions/composables/use-extensions';
+ import { isRepeatedClick } from '@/modules/extensions/utils/is-repeated-click';
+@@ -286,18 +285,6 @@ function handleCancel(event: MouseEvent) {
+             />
+             {{ t('extensions.uninstall') }}
+           </Button>
+-
+-          <div
+-            v-if="!isLocal"
+-            class="extension-detail-controls__auto-update"
+-          >
+-            <span class="extension-detail-controls__auto-update-label">{{ t('extensions.autoUpdate') }}</span>
+-            <Switch
+-              :id="`auto-update-${extension.id}`"
+-              :model-value="extension.autoUpdate"
+-              @update:model-value="emit('toggleAutoUpdate')"
+-            />
+-          </div>
+         </template>
+       </div>
+ 
+diff --git a/src/modules/extensions/composables/use-extensions.ts b/src/modules/extensions/composables/use-extensions.ts
+index a4b71012..c5dc3e79 100644
+--- a/src/modules/extensions/composables/use-extensions.ts
++++ b/src/modules/extensions/composables/use-extensions.ts
+@@ -460,7 +460,7 @@ export function useExtensions() {
+         installedAt: installedExt?.installedAt,
+         hasUpdate: installedExt ? extensionsStore.hasUpdate(entry.id) : false,
+         isEnabled: extensionsStore.getExtensionEnabledForDisplay(entry.id),
+-        autoUpdate: installedExt?.autoUpdate ?? true,
++        autoUpdate: installedExt?.autoUpdate ?? false,
+         isOfficial: extensionsStore.isExtensionOfficial(entry.id),
+         isLocal: installedExt?.isLocal ?? false,
+         isBroken: installedExt ? extensionsStore.isExtensionBroken(entry.id) : false,
+@@ -654,7 +654,7 @@ export function useExtensions() {
+       installedAt: installed?.installedAt,
+       hasUpdate: installed ? extensionsStore.hasUpdate(extensionId) : false,
+       isEnabled: extensionsStore.getExtensionEnabledForDisplay(extensionId),
+-      autoUpdate: installed?.autoUpdate ?? true,
++      autoUpdate: installed?.autoUpdate ?? false,
+       isOfficial: extensionsStore.isExtensionOfficial(extensionId),
+       isLocal: installed?.isLocal ?? false,
+       isBroken: extensionsStore.isExtensionBroken(extensionId),
+diff --git a/src/modules/extensions/pages/extensions.vue b/src/modules/extensions/pages/extensions.vue
+index fd87c4d1..3b617af6 100644
+--- a/src/modules/extensions/pages/extensions.vue
++++ b/src/modules/extensions/pages/extensions.vue
+@@ -170,7 +170,16 @@ const uninstallTarget = ref<{
+   name: string;
+ } | null>(null);
+ 
++// Okabe build: the list is fetched here, when the page is opened, instead of at every app start.
++async function loadRegistry() {
++  await extensionsStore.init();
++  await extensionsStore.fetchRegistry();
++  await extensionsStore.prefetchAllVersions();
++}
++
+ onMounted(() => {
++  loadRegistry().catch(error => console.error('Failed to load the extension list:', error));
++
+   const tabQuery = route.query.tab;
+ 
+   if (tabQuery === 'installed' || tabQuery === 'dependencies' || tabQuery === 'marketplace') {
+diff --git a/src/modules/settings/ui/categories/about/app-updates.vue b/src/modules/settings/ui/categories/about/app-updates.vue
+index 802328e1..ada2e0b7 100644
+--- a/src/modules/settings/ui/categories/about/app-updates.vue
++++ b/src/modules/settings/ui/categories/about/app-updates.vue
+@@ -4,180 +4,24 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
+ -->
+ 
+ <script setup lang="ts">
+-import { computed } from 'vue';
+ import { useI18n } from 'vue-i18n';
+-import {
+-  ArrowUpCircleIcon, DownloadIcon, ExternalLinkIcon, RefreshCwIcon, CheckCircleIcon, AlertCircleIcon,
+-} from '@lucide/vue';
++import { ArrowUpCircleIcon } from '@lucide/vue';
+ import { SettingsItem } from '@/modules/settings';
+-import { Button } from '@/components/ui/button';
+-import { Skeleton } from '@/components/ui/skeleton';
+-import { useUserSettingsStore } from '@/stores/storage/user-settings';
+-import { usePlatformStore } from '@/stores/runtime/platform';
+ import { useAppUpdater } from '@/modules/app-updater';
+-import AboutAction from './about-action.vue';
+-import AboutSwitch from './about-switch.vue';
+ 
+ const { t } = useI18n();
+-const userSettingsStore = useUserSettingsStore();
+-const platformStore = usePlatformStore();
+-const {
+-  isBusy,
+-  isChecking,
+-  downloadProgress,
+-  updateInfo,
+-  lastError,
+-  hasChecked,
+-  currentVersion,
+-  checkForUpdates,
+-  acquireUpdate,
+-} = useAppUpdater();
++const { currentVersion } = useAppUpdater();
+ 
+-const settings = computed(() => userSettingsStore.userSettings.appUpdates);
+-
+-const status = computed(() => {
+-  const version = `v${updateInfo.value?.latestVersion}`;
+-
+-  if (downloadProgress.value !== null) {
+-    return `${t('notifications.downloadingUpdate')}: ${version} · ${downloadProgress.value}%`;
+-  }
+-
+-  const label = updateInfo.value?.downloadedFileName
+-    ? t('notifications.updateDownloaded')
+-    : t('notifications.updateAvailable');
+-  return `${label}: ${version}`;
+-});
++const okabeNote = 'Okabe build (modified, unofficial): updates are off. It never checks for, downloads or installs updates.';
+ </script>
+ 
+ <template>
+   <SettingsItem
+-    v-if="!platformStore.appUpdatesManagedExternally"
+     compact
+     :title="t('settings.updates.title')"
++    :description="okabeNote"
+     :icon="ArrowUpCircleIcon"
+   >
+-    <template #title-suffix>
+-      <span
+-        v-if="updateInfo"
+-        class="app-updates__status"
+-        role="status"
+-      >
+-        {{ status }}
+-      </span>
+-      <span
+-        v-else-if="hasChecked && !isChecking && !lastError"
+-        class="app-updates__status app-updates__status--current"
+-        role="status"
+-      >
+-        <CheckCircleIcon :size="14" />
+-        {{ t('settings.updates.upToDate') }}
+-      </span>
+-    </template>
+-
+-    <template #description>
+-      <div class="app-updates__version">
+-        {{ t('settings.updates.currentVersion') }}:
+-        <bdi v-if="currentVersion">{{ currentVersion }}</bdi>
+-        <Skeleton
+-          v-else
+-          class="app-updates__skeleton"
+-        />
+-      </div>
+-      <div
+-        v-if="lastError"
+-        class="app-updates__error"
+-        role="alert"
+-      >
+-        <AlertCircleIcon :size="16" />
+-        <span>{{ lastError }}</span>
+-      </div>
+-    </template>
+-
+-    <AboutAction
+-      :icon="RefreshCwIcon"
+-      :disabled="isBusy"
+-      :loading="isChecking"
+-      @click="checkForUpdates()"
+-    >
+-      {{ t('settings.updates.checkForUpdates') }}
+-    </AboutAction>
+-    <Button
+-      v-if="updateInfo && downloadProgress === null"
+-      size="sm"
+-      :disabled="isBusy"
+-      @click="acquireUpdate(updateInfo)"
+-    >
+-      <ExternalLinkIcon
+-        v-if="updateInfo.downloadedFileName"
+-        :size="16"
+-      />
+-      <DownloadIcon
+-        v-else
+-        :size="16"
+-      />
+-      {{ `${updateInfo.downloadedFileName ? t('common.open') : t('common.download')} v${updateInfo.latestVersion}` }}
+-    </Button>
+-
+-    <template #nested>
+-      <AboutSwitch
+-        id="auto-check-updates"
+-        :label="t('settings.general.checkForUpdatesAutomatically')"
+-        :model-value="settings.autoCheck"
+-        @update:model-value="userSettingsStore.set('appUpdates.autoCheck', $event)"
+-      />
+-      <AboutSwitch
+-        id="auto-download-updates"
+-        :label="t('settings.general.downloadUpdatesAutomatically')"
+-        :model-value="settings.autoCheck && settings.autoDownload"
+-        :disabled="!settings.autoCheck"
+-        @update:model-value="userSettingsStore.set('appUpdates.autoDownload', $event)"
+-      />
+-    </template>
++    <bdi>{{ `v${currentVersion}` }}</bdi>
+   </SettingsItem>
+ </template>
+-
+-<style scoped>
+-.app-updates__status {
+-  display: inline-flex;
+-  align-items: center;
+-  padding: 0.125rem 0.5rem;
+-  border-radius: var(--radius-full);
+-  background-color: hsl(var(--primary) / 18%);
+-  font-size: 0.75rem;
+-  font-weight: 600;
+-  gap: 0.25rem;
+-  line-height: 1.4;
+-}
+-
+-.app-updates__status--current {
+-  background-color: hsl(var(--success) / 14%);
+-  color: light-dark(hsl(164deg 90% 23%), hsl(160deg 62% 65%));
+-}
+-
+-.app-updates__version {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  color: hsl(var(--muted-foreground));
+-  font-size: 0.875rem;
+-  gap: 0 0.375rem;
+-}
+-
+-.app-updates__skeleton {
+-  width: 3rem;
+-  height: 1rem;
+-}
+-
+-.app-updates__error {
+-  display: flex;
+-  align-items: center;
+-  color: hsl(var(--destructive));
+-  font-size: 0.875rem;
+-  gap: 0.5rem;
+-  overflow-wrap: anywhere;
+-}
+-
+-.app-updates__error svg {
+-  flex-shrink: 0;
+-}
+-</style>
+diff --git a/src/modules/settings/ui/header.vue b/src/modules/settings/ui/header.vue
+index 7054e513..f29d4e41 100644
+--- a/src/modules/settings/ui/header.vue
++++ b/src/modules/settings/ui/header.vue
+@@ -31,11 +31,11 @@ async function copyVersionInfo() {
+     os,
+     osVersion: getOsVersion(),
+     arch,
+-    updatesManagedExternally: platformStore.appUpdatesManagedExternally,
++    updatesManagedExternally: false,
+     isPortable: platformStore.isPortable,
+   });
+ 
+-  await copyTextWithToast(versionInfo, t('notifications.copied'));
++  await copyTextWithToast(`${versionInfo}, Okabe build (modified, unofficial)`, t('notifications.copied'));
+ }
+ </script>
+ 
+diff --git a/src/stores/runtime/extensions.ts b/src/stores/runtime/extensions.ts
+index edeb2cc7..56a68590 100644
+--- a/src/stores/runtime/extensions.ts
++++ b/src/stores/runtime/extensions.ts
+@@ -631,7 +631,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
+         id: extensionId,
+         version: data.version,
+         enabled: data.enabled,
+-        autoUpdate: data.autoUpdate ?? true,
++        autoUpdate: data.autoUpdate ?? false,
+         installedAt: data.installedAt,
+         manifest: data.manifest,
+         settings: data.settings,
+@@ -2035,7 +2035,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
+     return installedExtensions.value.filter((extension) => {
+       if (extension.installPendingDependencies) return false;
+       const data = storageStore.extensionsData.installedExtensions[extension.id];
+-      return data?.autoUpdate !== false && hasUpdate(extension.id);
++      return data?.autoUpdate === true && hasUpdate(extension.id);
+     });
+   }
+ 
+@@ -2130,16 +2130,7 @@ export const useExtensionsStore = defineStore('extensions', () => {
+ 
+     recentCommandIds.value = storageStore.getRecentCommandIds();
+ 
+-    await fetchRegistry();
+-
+-    await prefetchAllVersions();
+-
+-    try {
+-      await autoUpdateAllExtensions();
+-    }
+-    catch (error) {
+-      console.error('Failed to auto-update extensions:', error);
+-    }
++    // Okabe build: nothing is fetched and no extension is updated at startup. The Extensions page fetches the list.
+ 
+     for (const extension of enabledExtensions.value) {
+       if (!shouldActivateOnStartup(extension.manifest)) {
+diff --git a/src/stores/runtime/platform.ts b/src/stores/runtime/platform.ts
+index 27fe5830..b5ee8eb9 100644
+--- a/src/stores/runtime/platform.ts
++++ b/src/stores/runtime/platform.ts
+@@ -28,7 +28,7 @@ export const usePlatformStore = defineStore('platform', () => {
+   const isLinux = computed(() => currentPlatform.value === 'linux');
+   const isUnix = computed(() => isMacOS.value || isLinux.value);
+   const isMicrosoftStoreInstallation = computed(
+-    () => isWindows.value && appUpdatesManagedExternally.value,
++    () => isWindows.value && appUpdatesManagedExternally.value && !isPortable.value,
+   );
+ 
+   async function init() {
+diff --git a/src/stores/runtime/settings.ts b/src/stores/runtime/settings.ts
+index 505cd910..6869bf58 100644
+--- a/src/stores/runtime/settings.ts
++++ b/src/stores/runtime/settings.ts
+@@ -546,17 +546,13 @@ export const useSettingsStore = defineStore('settings', () => {
+         component: markRaw(FileDialogSection),
+         category: 'experimental',
+       },
+-      ...(platformStore.appUpdatesManagedExternally
+-        ? []
+-        : [
+-            {
+-              key: 'appUpdates',
+-              titleKey: 'settings.updates.title',
+-              tags: 'settings.searchTags.updates',
+-              component: markRaw(AppUpdatesSection),
+-              category: 'about',
+-            },
+-          ]),
++      {
++        key: 'appUpdates',
++        titleKey: 'settings.updates.title',
++        tags: 'settings.searchTags.updates',
++        component: markRaw(AppUpdatesSection),
++        category: 'about',
++      },
+       {
+         key: 'whatsNew',
+         titleKey: 'changelog.title',
+diff --git a/src/stores/storage/extensions.ts b/src/stores/storage/extensions.ts
+index 9e7fbe45..847b51ee 100644
+--- a/src/stores/storage/extensions.ts
++++ b/src/stores/storage/extensions.ts
+@@ -204,7 +204,7 @@ export const useExtensionsStorageStore = defineStore('extensionsStorage', () =>
+     extensionsData.value.installedExtensions[extensionId] = {
+       version,
+       enabled: existing?.enabled ?? true,
+-      autoUpdate: options?.isLocal ? false : (existing?.autoUpdate ?? true),
++      autoUpdate: options?.isLocal ? false : (existing?.autoUpdate ?? false),
+       installedAt: Date.now(),
+       manifest,
+       settings: existing?.settings ?? {
+diff --git a/src/stores/storage/user-settings.ts b/src/stores/storage/user-settings.ts
+index b74132a6..ae2def42 100644
+--- a/src/stores/storage/user-settings.ts
++++ b/src/stores/storage/user-settings.ts
+@@ -287,7 +287,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
+       lastCheckTimestamp: 0,
+     },
+     changelog: {
+-      showOnUpdate: true,
++      showOnUpdate: false,
+       lastSeenVersion: '',
+     },
+     terminal: createDefaultTerminalSettings(),
+diff --git a/src/utils/auxiliary-windows.ts b/src/utils/auxiliary-windows.ts
+index e3448e67..5fb65390 100644
+--- a/src/utils/auxiliary-windows.ts
++++ b/src/utils/auxiliary-windows.ts
+@@ -50,6 +50,12 @@ const AUXILIARY_WINDOW_OPTIONS: Record<AuxiliaryWindowLabel, ConstructorParamete
+   },
+ };
+ 
++// Okabe build: must be the same text as in tauri.conf.json and file_dialog/window.rs, because windows
++// that share a data folder need the same WebView2 arguments. Not in the Tauri typings, but passed through.
++const WEBVIEW_ARGUMENTS: object = {
++  additionalBrowserArgs: '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-networking --disable-component-update --disable-domain-reliability',
++};
++
+ const AUXILIARY_WINDOW_ABSENT_POLL_MS = 50;
+ const AUXILIARY_WINDOW_ABSENT_TIMEOUT_MS = 5000;
+ const AUXILIARY_WINDOW_READY_TIMEOUT_MS = 15000;
+@@ -208,6 +214,7 @@ function getAuxiliaryWindowCreationOptions(
+ 
+   return {
+     ...baseOptions,
++    ...WEBVIEW_ARGUMENTS,
+     url: `${baseUrl}?aux-generation=${generation}`,
+   };
+ }
