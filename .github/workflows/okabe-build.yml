@@ -49,7 +49,7 @@ jobs:
 
       - name: Upstream's Rust tests and the added ones
         if: runner.os == 'Windows'
-        shell: bash
+        shell: pwsh # as upstream; Git Bash hands on a privilege that bypasses the denied folder in one test
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
