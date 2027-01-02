@@ -55,6 +55,10 @@ if (step === 'about') {
 } else if (step === 'quickview') {
   const row = `[...document.querySelectorAll('[data-entry-path]')].find(e => e.dataset.entryPath.endsWith(${JSON.stringify(argument)}))`;
   await until(main, row, `the file ${argument} in the list`);
+  for (const type of ['keyDown', 'keyUp']) { // closes upstream's "What's new" window, if it is open
+    await main.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await sleep(1500);
   const { x, y } = await main.run(`const r = ${row}.getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }`);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     await main.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });

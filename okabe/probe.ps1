@@ -8,10 +8,4 @@ $work = Join-Path $env:RUNNER_TEMP 'sigma-test'; New-Item -ItemType Directory $w
 $p = Start-Process $exe -ArgumentList "`"$work`"" -WorkingDirectory (Split-Path $exe) -PassThru; Start-Sleep 20
 Write-Host '-- dirs'; node okabe/drive.mjs dirs
 Write-Host '-- quickview'; node okabe/drive.mjs quickview note.txt
-Write-Host '-- terminal'; node okabe/drive.mjs terminal "$work\a&md,pwned"; Start-Sleep 3
-Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | ForEach-Object { Write-Host "$($_.ParentProcessId) $($p.Id) $($_.CommandLine)" }
-Write-Host "pwned folders: $(Get-ChildItem $work, (Split-Path $exe) -Recurse -Directory -Filter pwned | ForEach-Object FullName)"
-Write-Host '-- about (must fail here)'; node okabe/drive.mjs about
-Write-Host '-- extensions-before (must fail here)'; node okabe/drive.mjs extensions-before
-Write-Host '-- extensions'; node okabe/drive.mjs extensions
 exit 0
