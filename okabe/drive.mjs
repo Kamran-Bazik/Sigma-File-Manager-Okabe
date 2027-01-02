@@ -68,7 +68,7 @@ if (step === 'about') {
     await main.send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) });
   }
   const quick = await connect('quick');
-  await until(quick, `document.body.innerText.includes('okabe quick view text')`, 'the file text in Quick View');
+  await until(quick, `[document.body.innerText, ...[...document.querySelectorAll('textarea')].map(t => t.value)].join().includes('okabe quick view text')`, 'the file text in Quick View');
   quick.close();
 } else if (step === 'terminal') {
   const result = await main.run(`return await window.__TAURI_INTERNALS__.invoke('open_terminal', { directoryPath: ${JSON.stringify(argument)}, terminalId: 'cmd', asAdmin: false })`);
