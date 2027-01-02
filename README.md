@@ -15,7 +15,8 @@ affiliated with or endorsed by the author. Please don't report problems of this 
 - **Extensions only on request.** The extension list is fetched when you open the Extensions page, not at every start, and
   installed extensions are not updated by themselves.
 - **Folder and profile names can't be run as commands.** Upstream passed them through `cmd` or PowerShell when opening a
-  terminal, opening some files and making junctions.
+  terminal, opening some files and making junctions. In the official 2.4.0, "open in terminal" on a folder named
+  `a&md,pwned` really ran `md pwned`.
 - **WebView2's own background connections are switched off.** The "What's new" window no longer opens by itself (it loads
   media from GitHub); you can still open it in Settings.
 - `serde_json` is 1.0.157 instead of 1.0.154 (security fixes).

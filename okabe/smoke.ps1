@@ -3,6 +3,7 @@
 # when its page is opened. Ends only the processes it started.
 param([string]$Exe, [string]$Shots)
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'only for the build machine: it sets a machine-wide policy' }
 $Exe = (Resolve-Path $Exe).Path; $dir = Split-Path $Exe; $data = Join-Path $dir 'sigma-file-manager-data'
 New-Item -ItemType Directory -Force $Shots | Out-Null; $Shots = (Resolve-Path $Shots).Path
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -48,7 +49,10 @@ if (-not (Test-Path $data)) { throw 'no data folder beside the exe' }
 $p.Kill($true); $p.WaitForExit(); Start-Sleep 4
 
 Write-Host '== 2. second start, driven through the DevTools port'
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-allow-origins=*'
+# WebView2 ignores the environment variable here; the machine policy works. Only ever on a throwaway runner.
+$policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+New-Item $policy -Force | Out-Null
+New-ItemProperty $policy -Name (Split-Path $Exe -Leaf) -Value '--remote-debugging-port=9222 --remote-allow-origins=*' | Out-Null
 $p = Start-Process $Exe -ArgumentList "`"$work`"" -WorkingDirectory $dir -PassThru
 Drive dirs
 Drive quickview 'note.txt'; Start-Sleep 2; Shot 'quick-view'

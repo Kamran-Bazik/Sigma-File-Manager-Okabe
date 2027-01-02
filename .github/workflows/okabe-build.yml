@@ -105,10 +105,6 @@ jobs:
           done
           echo "https addresses in the exe:"; grep -aoE 'https?://[A-Za-z0-9._/-]+' $E | sort -u | head -80
 
-      - name: Smoke test
-        shell: pwsh
-        run: ./okabe/smoke.ps1 -Exe out/Sigma-File-Manager-Okabe/Sigma-File-Manager-Okabe.exe -Shots records
-
       - name: Pack
         shell: pwsh
         run: |
@@ -126,6 +122,10 @@ jobs:
           $lines += "$((Get-FileHash $exe).Hash.ToLower())  Sigma-File-Manager-Okabe/Sigma-File-Manager-Okabe.exe"
           ($lines -join "`n") + "`n" | Set-Content dist/SHA256SUMS.txt -NoNewline
           Get-Content dist/SHA256SUMS.txt
+
+      - name: Smoke test
+        shell: pwsh
+        run: ./okabe/smoke.ps1 -Exe out/Sigma-File-Manager-Okabe/Sigma-File-Manager-Okabe.exe -Shots records
 
       # Not an artifact: the account's artifact storage is full. Pictures of the test go along and are removed on publishing.
       - name: Put the files in a draft release
