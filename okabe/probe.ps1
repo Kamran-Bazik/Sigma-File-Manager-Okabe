@@ -1,20 +1,17 @@
-# Temporary: which way of opening the DevTools port works, tried on upstream's official portable zip.
+# Temporary: tries the steps of drive.mjs on upstream's official portable zip.
 gh release download v2.4.0 -R aleksey-hoffman/sigma-file-manager -p '*ortable*.zip' -D dl
-$z = Get-ChildItem dl/*.zip | Select-Object -First 1; Get-FileHash $z | Format-List
-Expand-Archive $z app; $exe = (Get-ChildItem app -Recurse -Filter *.exe | Select-Object -First 1).FullName
-$a = '--remote-debugging-port=9222 --remote-allow-origins=*'
-function Look($n) {
-  Write-Host "== $n"
-  $p = Start-Process $exe -PassThru; Start-Sleep 20
-  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { Write-Host $_.CommandLine }
-  try { (Invoke-WebRequest http://127.0.0.1:9222/json -TimeoutSec 5).Content | Write-Host } catch { Write-Host "no port: $_" }
-  $p.Kill($true); $p.WaitForExit(); Start-Sleep 4
-}
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $a; Look 'environment'
-Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-foreach ($root in 'HKCU:', 'HKLM:') {
-  $k = "$root\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-  New-Item $k -Force | Out-Null; New-ItemProperty $k -Name (Split-Path $exe -Leaf) -Value $a | Out-Null
-  Look "policy $root"; Remove-Item $k -Recurse
-}
+Expand-Archive (Get-ChildItem dl/*.zip | Select-Object -First 1) app; $exe = (Get-ChildItem app -Recurse -Filter *.exe | Select-Object -First 1).FullName
+$k = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+New-Item $k -Force | Out-Null; New-ItemProperty $k -Name (Split-Path $exe -Leaf) -Value '--remote-debugging-port=9222 --remote-allow-origins=*' | Out-Null
+$work = Join-Path $env:RUNNER_TEMP 'sigma-test'; New-Item -ItemType Directory $work, "$work\a&md,pwned" | Out-Null
+'okabe quick view text' | Set-Content "$work\note.txt"
+$p = Start-Process $exe -ArgumentList "`"$work`"" -WorkingDirectory (Split-Path $exe) -PassThru; Start-Sleep 20
+Write-Host '-- dirs'; node okabe/drive.mjs dirs
+Write-Host '-- quickview'; node okabe/drive.mjs quickview note.txt
+Write-Host '-- terminal'; node okabe/drive.mjs terminal "$work\a&md,pwned"; Start-Sleep 3
+Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | ForEach-Object { Write-Host "$($_.ParentProcessId) $($p.Id) $($_.CommandLine)" }
+Write-Host "pwned folders: $(Get-ChildItem $work, (Split-Path $exe) -Recurse -Directory -Filter pwned | ForEach-Object FullName)"
+Write-Host '-- about (must fail here)'; node okabe/drive.mjs about
+Write-Host '-- extensions-before (must fail here)'; node okabe/drive.mjs extensions-before
+Write-Host '-- extensions'; node okabe/drive.mjs extensions
 exit 0
